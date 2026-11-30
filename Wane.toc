@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Wane
+## Notes: Keeps the interface out of sight until something calls for it, and fades it in and out when it does.
+## Author: Xavaat
+## Version: @project-version@
+
+Core.lua
+Config.lua
+Wane.lua
