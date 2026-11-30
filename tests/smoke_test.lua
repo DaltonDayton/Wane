@@ -1,6 +1,6 @@
 -- Run from the addon root: lua tests/smoke_test.lua
 -- Loads the whole addon against a fake client and walks it through login, hover, combat, a target,
--- and health and mana that are not full.
+-- health and mana that are not full, and changed settings.
 local count = 0
 local function eq(got, want, label)
     count = count + 1
@@ -67,10 +67,22 @@ local clampBar = {
     SetValue = function(self, value) self.value = math.max(self.low, math.min(self.high, value)) end,
     GetValue = function(self) return self.value end,
 }
-function CreateFrame(kind) return kind == "StatusBar" and clampBar or driver end
+-- The settings window is only checked for running without an error: its frames accept any
+-- call and hand back more of the same.
+local function anything()
+    return setmetatable({}, { __index = function() return function() return anything() end end })
+end
+UIParent, UISpecialFrames = anything(), {}
+local driverTaken = false
+function CreateFrame(kind)
+    if kind == "StatusBar" then return clampBar end
+    if driverTaken then return anything() end
+    driverTaken = true
+    return driver
+end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Wane.lua" }) do
+for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Wane.lua", "Window.lua" }) do
     assert(loadfile(file))("Wane", ns)
 end
 
@@ -184,9 +196,10 @@ eq(DamageMeter.alpha, 1, "a hover area made after login still counts")
 DamageMeterSessionWindow1.over = false
 wait(5)
 
-SlashCmdList.WANE("")
+SlashCmdList.WANE("off")
 eq(PlayerFrame.alpha, 1, "turning the addon off shows the other groups too")
 eq(shown(), true, "turning the addon off shows everything at once")
+eq(WaneDB.enabled, false, "and is remembered")
 MultiBarLeft.over = true
 wait(1)
 MultiBarLeft.over = false
@@ -194,13 +207,52 @@ wait(5)
 eq(shown(), true, "and leaves it alone")
 
 inCombat = true
-SlashCmdList.WANE("")
+SlashCmdList.WANE("ON")
 wait(3)
 eq(shown(), true, "turned on during combat, the bars stay up")
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 wait(5)
 eq(hidden(), true, "and hide once it ends")
+
+-- Settings
+eq(ns.GroupView("Player").conditions.health.soft, 0.05, "a group's settings can be read")
+local reports = #said
+ns.Preview("Bars")
+wait(0.5)
+eq(shown(), true, "a preview shows the group")
+wait(5)
+eq(hidden(), true, "then lets it go")
+
+ns.Store(WaneDB, "Bars", "combat", "enabled", false)
+ns.Store(WaneDB, "Bars", "hover", "alpha", 0.5)
+ns.Commit("Bars")
+eq(#said, reports, "remaking a group does not report its missing frames again")
+wait(0.5)
+local low, high = alphas()
+eq(low == 0.5 and high == 0.5, true, "a committed change previews at the group's new peak")
+wait(5)
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
+wait(1)
+eq(hidden(), true, "a condition turned off no longer shows the group")
+eq(DamageMeter.alpha, 1, "while other groups still follow it")
+
+ns.Reset("Bars")
+wait(1)
+eq(shown(), true, "resetting a group brings its defaults back, mid-combat included")
+eq(WaneDB.groups.Bars, nil, "and forgets what was saved")
+wait(3)
+eq(shown(), true, "combat holds it after the preview ends")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+wait(5)
+
+SlashCmdList.WANE("")
+SlashCmdList.WANE("")
+reports = #said
+SlashCmdList.WANE("sideways")
+eq(#said, reports + 1, "an unknown command explains itself")
 
 print = nil
 io.write(("smoke_test: %d checks passed\n"):format(count))

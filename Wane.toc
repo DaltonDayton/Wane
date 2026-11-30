@@ -3,8 +3,10 @@
 ## Notes: Keeps the interface out of sight until something calls for it, and fades it in and out when it does.
 ## Author: Xavaat
 ## Version: @project-version@
+## SavedVariables: WaneDB
 
 Core.lua
 Config.lua
 Secret.lua
 Wane.lua
+Window.lua
