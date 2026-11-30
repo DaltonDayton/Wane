@@ -27,9 +27,10 @@ ns.groups = {
         frames = { "PlayerFrame" },
         conditions = {
             hover = { linger = 0.4 },
+            combat = { linger = 1.5 },
             target = {},
-            health = { soft = 0.05 },
-            mana = { soft = 0.05 },
+            health = { soft = 0.01 },
+            mana = { soft = 0.01 },
         },
     },
     {
