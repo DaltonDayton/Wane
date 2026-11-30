@@ -118,4 +118,51 @@ eq(select(2, ns.Update(group, 0)), false, "nothing pending")
 -- A misspelled easing fails when the group is made, not mid-fade.
 eq(pcall(ns.NewGroup, { easeIn = "bouncy", conditions = {} }), false, "unknown easing is an error")
 
+-- View: a group's settings, saved values over the defaults, with every condition listed.
+local def = {
+    name = "Bars", frames = { "A" }, hoverFrames = { "B" }, fadeOut = 2,
+    conditions = { hover = { linger = 0.4 }, health = { soft = 0.05 } },
+}
+local view = ns.View(def)
+eq(view.name, "Bars", "name carries over")
+eq(view.frames[1] .. view.hoverFrames[1], "AB", "frames carry over")
+eq(view.fadeOut, 2, "the group's own value")
+eq(view.rest, 0, "a built-in default where the group has none")
+eq(view.conditions.hover.enabled, true, "a listed condition is on")
+eq(view.conditions.hover.linger, 0.4, "with its values")
+eq(view.conditions.hover.alpha, 1, "and defaults for the rest")
+eq(view.conditions.health.soft, 0.05, "soft carries over")
+eq(view.conditions.combat.enabled, false, "an unlisted condition is off")
+eq(view.conditions.combat.alpha, 1, "but still has values to show")
+eq(def.rest, nil, "the definition is not changed")
+
+local saved = { rest = 0.2, fadeOut = 3, conditions = { hover = { enabled = false }, combat = { enabled = true, alpha = 0.6 } } }
+view = ns.View(def, saved)
+eq(view.rest, 0.2, "a saved value wins over the default")
+eq(view.fadeOut, 3, "and over the group's own value")
+eq(view.conditions.hover.enabled, false, "a listed condition can be turned off")
+eq(view.conditions.hover.linger, 0.4, "and keeps its values")
+eq(view.conditions.combat.alpha, 0.6, "an unlisted one can be turned on")
+eq(ns.View(def, { rest = 0 }).rest, 0, "a saved zero counts")
+
+-- Effective: the same, with only the conditions that are on. This is what a group runs on.
+local effective = ns.Effective(def, saved)
+eq(effective.conditions.hover, nil, "a condition turned off is gone")
+eq(effective.conditions.combat.alpha, 0.6, "one turned on is there")
+eq(effective.conditions.health.soft, 0.05, "an untouched one stays")
+group = ns.NewGroup(effective)
+ns.SetCondition(group, "hover", true, 0)
+eq(ns.Target(group), 0.2, "so the group ignores the condition turned off")
+ns.SetCondition(group, "combat", true, 0)
+eq(ns.Target(group), 0.6, "and follows the one turned on")
+
+-- Store: records one changed value, for the group or for one of its conditions.
+local db = { groups = {} }
+ns.Store(db, "Bars", nil, "fadeIn", 0.3)
+ns.Store(db, "Bars", "combat", "alpha", 0.5)
+ns.Store(db, "Bars", "combat", "enabled", false)
+eq(db.groups.Bars.fadeIn, 0.3, "group value stored")
+eq(db.groups.Bars.conditions.combat.alpha, 0.5, "condition value stored")
+eq(db.groups.Bars.conditions.combat.enabled, false, "beside the earlier one")
+
 print(("core_test: %d checks passed"):format(count))

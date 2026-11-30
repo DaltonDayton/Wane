@@ -85,3 +85,56 @@ function ns.Update(group, now)
     end
     return group.alpha, fading or next(group.expires) ~= nil
 end
+
+-- Settings: what the player changed is saved apart from the definitions in Config.lua,
+-- and laid over them when a group is made.
+
+ns.ConditionNames = { "hover", "combat", "target", "health", "mana" }
+
+local function pick(...)
+    for i = 1, select("#", ...) do
+        local value = select(i, ...)
+        if value ~= nil then return value end
+    end
+end
+
+-- A group's settings in full: every condition is listed, on or off, so all of them can be shown.
+function ns.View(def, saved)
+    saved = saved or {}
+    local view = { name = def.name, frames = def.frames, hoverFrames = def.hoverFrames, conditions = {} }
+    for key, default in pairs(DEFAULTS) do
+        view[key] = pick(saved[key], rawget(def, key), default)
+    end
+    for _, name in ipairs(ns.ConditionNames) do
+        local base = def.conditions[name] or {}
+        local over = saved.conditions and saved.conditions[name] or {}
+        view.conditions[name] = {
+            enabled = pick(over.enabled, def.conditions[name] ~= nil),
+            alpha = pick(over.alpha, base.alpha, 1),
+            linger = pick(over.linger, base.linger, 0),
+            soft = pick(over.soft, base.soft, 0),
+        }
+    end
+    return view
+end
+
+-- The view a group runs on: only the conditions that are on.
+function ns.Effective(def, saved)
+    local view = ns.View(def, saved)
+    for name, condition in pairs(view.conditions) do
+        if not condition.enabled then view.conditions[name] = nil end
+    end
+    return view
+end
+
+-- condition is nil for a value of the group itself.
+function ns.Store(db, group, condition, key, value)
+    local target = db.groups[group] or {}
+    db.groups[group] = target
+    if condition then
+        target.conditions = target.conditions or {}
+        target.conditions[condition] = target.conditions[condition] or {}
+        target = target.conditions[condition]
+    end
+    target[key] = value
+end
