@@ -6,4 +6,5 @@
 
 Core.lua
 Config.lua
+Secret.lua
 Wane.lua

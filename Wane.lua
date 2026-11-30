@@ -6,6 +6,14 @@ local driver = CreateFrame("Frame")
 local groups = {}
 local enabled = true
 
+local function find(path)
+    local object = _G
+    for key in path:gmatch("[^.]+") do
+        object = object and object[key]
+    end
+    return object
+end
+
 local function announce(condition, active)
     local now = GetTime()
     for _, group in ipairs(groups) do
@@ -17,33 +25,60 @@ end
 local function build()
     groups = {}
     for _, def in ipairs(ns.groups) do
-        local frames = {}
-        for _, name in ipairs(def.frames) do
-            if _G[name] then
-                frames[#frames + 1] = _G[name]
+        local group = { state = ns.NewGroup(def, 1), frames = {}, lifts = {}, hoverFrames = {} }
+        for _, path in ipairs(def.frames) do
+            local frame = find(path)
+            if frame then
+                group.frames[#group.frames + 1] = frame
             else
-                print(("Wane: no frame named %s (group %s)"):format(name, def.name))
+                print(("Wane: no frame named %s (group %s)"):format(path, def.name))
             end
         end
-        groups[#groups + 1] = { state = ns.NewGroup(def, 1), frames = frames }
+        for name, condition in pairs(def.conditions) do
+            if ns.Lifts[name] then
+                group.lifts[#group.lifts + 1] = ns.Lifts[name](condition.alpha or 1)
+            end
+        end
+        groups[#groups + 1] = group
     end
     announce("combat", InCombatLockdown())
+    announce("target", UnitExists("target"))
+end
+
+-- Some frames answer with secret values in combat, which cannot be tested.
+local function yes(value)
+    return not issecretvalue(value) and value
 end
 
 -- Hover is polled, not hooked: OnEnter hooks make a frame catch the mouse, which swallows
 -- the tooltips of whatever sits under it.
-local function hovered(frames)
-    for _, frame in ipairs(frames) do
-        if frame:IsVisible() and frame:IsMouseOver() then return true end
+local function hovered(group)
+    local def = group.state.def
+    for _, path in ipairs(def.hoverFrames or def.frames) do
+        local frame = group.hoverFrames[path] or find(path)
+        group.hoverFrames[path] = frame
+        if frame and yes(frame:IsVisible()) and yes(frame:IsMouseOver()) then return true end
     end
     return false
 end
 
-local function apply(group, alpha)
-    if alpha == group.applied then return end
-    group.applied = alpha
+-- The lifted alpha is secret, so it cannot be compared with the last one applied. A group is
+-- redrawn when its own alpha moves, or when health or mana changed (stale).
+local function apply(group, base)
+    if base == group.applied and not group.stale then return end
+    group.applied, group.stale = base, false
+    local alpha = base
+    for _, lift in ipairs(group.lifts) do
+        alpha = ns.Max(alpha, lift())
+    end
     for _, frame in ipairs(group.frames) do
         frame:SetAlpha(alpha)
+    end
+end
+
+local function markStale()
+    for _, group in ipairs(groups) do
+        group.stale = #group.lifts > 0
     end
 end
 
@@ -54,22 +89,28 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     local poll = sinceHover >= HOVER_INTERVAL
     if poll then sinceHover = 0 end
     for _, group in ipairs(groups) do
-        if poll then ns.SetCondition(group.state, "hover", hovered(group.frames), now) end
+        if poll then ns.SetCondition(group.state, "hover", hovered(group), now) end
         apply(group, (ns.Update(group.state, now)))
     end
 end)
 
-driver:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_LOGIN" then
+local handlers = {
+    PLAYER_LOGIN = function()
         build()
         driver:Show()
-    else
-        announce("combat", event == "PLAYER_REGEN_DISABLED")
-    end
-end)
-driver:RegisterEvent("PLAYER_LOGIN")
-driver:RegisterEvent("PLAYER_REGEN_DISABLED")
-driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+    end,
+    PLAYER_REGEN_DISABLED = function() announce("combat", true) end,
+    PLAYER_REGEN_ENABLED = function() announce("combat", false) end,
+    PLAYER_TARGET_CHANGED = function() announce("target", UnitExists("target")) end,
+}
+for event in pairs(handlers) do
+    driver:RegisterEvent(event)
+end
+for _, event in ipairs(ns.LiftEvents) do
+    handlers[event] = markStale
+    driver:RegisterUnitEvent(event, "player")
+end
+driver:SetScript("OnEvent", function(_, event) handlers[event]() end)
 driver:Hide()
 
 SLASH_WANE1 = "/wane"
@@ -78,7 +119,11 @@ SlashCmdList.WANE = function()
     if enabled then
         build()
     else
-        for _, group in ipairs(groups) do apply(group, 1) end
+        for _, group in ipairs(groups) do
+            for _, frame in ipairs(group.frames) do
+                frame:SetAlpha(1)
+            end
+        end
     end
     driver:SetShown(enabled)
     print("Wane: " .. (enabled and "on" or "off"))

@@ -1,5 +1,6 @@
 -- Run from the addon root: lua tests/smoke_test.lua
--- Loads the whole addon against a fake client and walks the bars through login, hover and combat.
+-- Loads the whole addon against a fake client and walks it through login, hover, combat, a target,
+-- and health and mana that are not full.
 local count = 0
 local function eq(got, want, label)
     count = count + 1
@@ -13,6 +14,19 @@ SlashCmdList = {}
 local clock, inCombat = 100, false
 function GetTime() return clock end
 function InCombatLockdown() return inCombat end
+local hasTarget, health, mana, maxMana = false, 1, 1, 100
+function UnitExists() return hasTarget end
+function UnitPowerMax() return maxMana end
+function issecretvalue() return false end
+
+-- A step curve gives its first point's value below full and its last point's value at full.
+Enum = { PowerType = { Mana = 0 }, LuaCurveType = { Step = 1 } }
+C_CurveUtil = { CreateCurve = function()
+    return { SetType = function() end, AddPoint = function(self, _, y) self[#self + 1] = y end }
+end }
+local function step(curve, fraction) return fraction < 1 and curve[1] or curve[#curve] end
+function UnitHealthPercent(_, _, curve) return step(curve, health) end
+function UnitPowerPercent(_, _, _, curve) return step(curve, mana) end
 
 local function fakeFrame()
     return {
@@ -25,17 +39,26 @@ end
 local BARS = { "MainActionBar", "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight", "MultiBarLeft",
     "MultiBar5", "MultiBar6", "PetActionBar", "StanceBar" } -- MultiBar7 is left out: a frame this client lacks
 for _, name in ipairs(BARS) do _G[name] = fakeFrame() end
+PlayerFrame, PersonalResourceDisplayFrame, DamageMeter = fakeFrame(), fakeFrame(), fakeFrame()
+PersonalResourceDisplayFrame.AlternatePowerBar = fakeFrame()
 
 local driver = { scripts = {}, shown = true }
 function driver:SetScript(script, handler) self.scripts[script] = handler end
 function driver:RegisterEvent() end
+function driver:RegisterUnitEvent() end
 function driver:Hide() self.shown = false end
 function driver:Show() self.shown = true end
 function driver:SetShown(shown) self.shown = shown end
-function CreateFrame() return driver end
+-- The real status bar clamps its value into its range, which is all the addon uses it for.
+local clampBar = {
+    SetMinMaxValues = function(self, low, high) self.low, self.high = low, high end,
+    SetValue = function(self, value) self.value = math.max(self.low, math.min(self.high, value)) end,
+    GetValue = function(self) return self.value end,
+}
+function CreateFrame(kind) return kind == "StatusBar" and clampBar or driver end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Config.lua", "Wane.lua" }) do
+for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Wane.lua" }) do
     assert(loadfile(file))("Wane", ns)
 end
 
@@ -90,7 +113,63 @@ eq(shown(), true, "they linger after combat")
 wait(5)
 eq(hidden(), true, "then hide")
 
+-- The other groups
+eq(PlayerFrame.alpha, 0, "the player frame rests hidden")
+hasTarget = true
+fire("PLAYER_TARGET_CHANGED")
+wait(1)
+eq(PlayerFrame.alpha, 1, "a target shows the player frame")
+eq(hidden(), true, "and leaves the bars alone")
+hasTarget = false
+fire("PLAYER_TARGET_CHANGED")
+wait(2)
+eq(PlayerFrame.alpha, 0, "losing the target hides it")
+
+health = 0.6
+fire("UNIT_HEALTH")
+wait(0.02)
+eq(PlayerFrame.alpha, 1, "missing health shows the player frame at once")
+health = 1
+fire("UNIT_HEALTH")
+wait(0.02)
+eq(PlayerFrame.alpha, 0, "full health hides it")
+mana = 0.2
+fire("UNIT_POWER_UPDATE")
+wait(0.02)
+eq(PlayerFrame.alpha, 1, "missing mana shows it too")
+maxMana = 0
+fire("UNIT_MAXPOWER")
+wait(0.02)
+eq(PlayerFrame.alpha, 0, "but not for a class without mana")
+mana, maxMana = 1, 100
+
+fire("PLAYER_REGEN_DISABLED")
+wait(1)
+eq(PersonalResourceDisplayFrame.alpha, 0.7, "a condition's alpha caps how far its group shows")
+eq(DamageMeter.alpha, 1, "combat shows the damage meter")
+eq(PlayerFrame.alpha, 0, "a group without the combat condition ignores it")
+fire("PLAYER_REGEN_ENABLED")
+wait(5)
+eq(PersonalResourceDisplayFrame.alpha + DamageMeter.alpha, 0, "both hide after combat")
+
+PersonalResourceDisplayFrame.AlternatePowerBar.over = true
+wait(1)
+eq(PersonalResourceDisplayFrame.alpha, 0.7, "a child frame can be a hover area")
+PersonalResourceDisplayFrame.AlternatePowerBar.over = false
+
+DamageMeter.over = true
+wait(1)
+eq(DamageMeter.alpha, 0, "the meter's own frame is not its hover area")
+DamageMeter.over = false
+DamageMeterSessionWindow1 = fakeFrame()
+DamageMeterSessionWindow1.over = true
+wait(1)
+eq(DamageMeter.alpha, 1, "a hover area made after login still counts")
+DamageMeterSessionWindow1.over = false
+wait(5)
+
 SlashCmdList.WANE("")
+eq(PlayerFrame.alpha, 1, "turning the addon off shows the other groups too")
 eq(shown(), true, "turning the addon off shows everything at once")
 MultiBarLeft.over = true
 wait(1)
