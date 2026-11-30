@@ -19,12 +19,24 @@ function UnitExists() return hasTarget end
 function UnitPowerMax() return maxMana end
 function issecretvalue() return false end
 
--- A step curve gives its first point's value below full and its last point's value at full.
-Enum = { PowerType = { Mana = 0 }, LuaCurveType = { Step = 1 } }
+-- A step curve holds each point's value until the next point; a linear one runs between them.
+Enum = { PowerType = { Mana = 0 }, LuaCurveType = { Step = 1, Linear = 2 } }
 C_CurveUtil = { CreateCurve = function()
-    return { SetType = function() end, AddPoint = function(self, _, y) self[#self + 1] = y end }
+    return {
+        SetType = function(self, kind) self.kind = kind end,
+        AddPoint = function(self, x, y) self[#self + 1] = { x = x, y = y } end,
+    }
 end }
-local function step(curve, fraction) return fraction < 1 and curve[1] or curve[#curve] end
+local function step(curve, fraction)
+    assert(curve.kind, "curve type was never set")
+    for i = #curve, 1, -1 do
+        local point, after = curve[i], curve[i + 1]
+        if fraction >= point.x then
+            if curve.kind == Enum.LuaCurveType.Step or not after then return point.y end
+            return point.y + (after.y - point.y) * (fraction - point.x) / (after.x - point.x)
+        end
+    end
+end
 function UnitHealthPercent(_, _, curve) return step(curve, health) end
 function UnitPowerPercent(_, _, _, curve) return step(curve, mana) end
 
@@ -129,6 +141,10 @@ health = 0.6
 fire("UNIT_HEALTH")
 wait(0.02)
 eq(PlayerFrame.alpha, 1, "missing health shows the player frame at once")
+health = 0.975
+fire("UNIT_HEALTH")
+wait(0.02)
+eq(math.abs(PlayerFrame.alpha - 0.5) < 1e-9, true, "it fades out over the last of the health")
 health = 1
 fire("UNIT_HEALTH")
 wait(0.02)

@@ -6,7 +6,8 @@ local _, ns = ...
     hoverFrames: where the mouse counts as over the group, if not the frames themselves.
                  These may not exist yet at login.
     conditions:  hover, combat, target take { alpha = 1, linger = 0 }.
-                 health, mana (shown while not full) take { alpha = 1 } and cannot linger or fade.
+                 health, mana (shown while not full) take { alpha = 1, soft = 0 }. They cannot
+                 linger; soft fades the group out over that last share of the bar (see Secret.lua).
     Optional:    rest, fadeIn, fadeOut, easeIn, easeOut (see Core.lua).
 ]]
 ns.groups = {
@@ -27,8 +28,8 @@ ns.groups = {
         conditions = {
             hover = { linger = 0.4 },
             target = {},
-            health = {},
-            mana = {},
+            health = { soft = 0.05 },
+            mana = { soft = 0.05 },
         },
     },
     {

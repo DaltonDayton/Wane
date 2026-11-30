@@ -36,7 +36,7 @@ local function build()
         end
         for name, condition in pairs(def.conditions) do
             if ns.Lifts[name] then
-                group.lifts[#group.lifts + 1] = ns.Lifts[name](condition.alpha or 1)
+                group.lifts[#group.lifts + 1] = ns.Lifts[name](condition)
             end
         end
         groups[#groups + 1] = group
