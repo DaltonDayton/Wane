@@ -167,6 +167,9 @@ ns.Store(WaneDB, "Player", "health", "soft", 0.05)
 ns.Commit("Player")
 wait(3)
 eq(math.abs(PlayerFrame.alpha - 0.5) < 1e-9, true, "softened, it fades out over the last of the health")
+health = 0.99
+wait(0.02)
+eq(math.abs(PlayerFrame.alpha - 0.2) < 1e-9, true, "a softened group follows the bar every frame, not only on its events")
 health = 1
 fire("UNIT_HEALTH")
 wait(0.02)

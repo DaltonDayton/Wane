@@ -46,6 +46,7 @@ local function makeGroup(def, alpha)
     for name, condition in pairs(view.conditions) do
         if ns.Lifts[name] then
             group.lifts[#group.lifts + 1] = ns.Lifts[name](condition)
+            group.live = group.live or condition.soft > 0
         end
     end
     local now = GetTime()
@@ -102,9 +103,11 @@ local function hovered(group)
 end
 
 -- The lifted alpha is secret, so it cannot be compared with the last one applied. A group is
--- redrawn when its own alpha moves, or when health or mana changed (stale).
+-- redrawn when its own alpha moves, or when health or mana changed (stale). A softened group is
+-- redrawn every frame (live): the events come in steps, further apart than the bar itself
+-- moves, and a fade that follows them is visibly choppy.
 local function apply(group, base)
-    if base == group.applied and not group.stale then return end
+    if base == group.applied and not group.stale and not group.live then return end
     group.applied, group.stale = base, false
     local alpha = base
     for _, lift in ipairs(group.lifts) do
