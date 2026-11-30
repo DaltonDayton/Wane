@@ -1,6 +1,7 @@
 local _, ns = ...
 
 local HOVER_INTERVAL = 0.05
+local MISSING_INTERVAL = 1
 local PREVIEW_HOLD = 0.8
 
 local driver = CreateFrame("Frame")
@@ -21,7 +22,7 @@ local function announce(condition, active)
     end
 end
 
-local function makeGroup(def, alpha, reportMissing)
+local function makeGroup(def, alpha)
     local view = ns.Effective(def, WaneDB.groups[def.name])
     -- A preview shows the group as far as it ever shows.
     local peak
@@ -30,13 +31,16 @@ local function makeGroup(def, alpha, reportMissing)
     end
     view.conditions.preview = { alpha = peak or 1 }
 
-    local group = { def = def, state = ns.NewGroup(view, alpha), frames = {}, lifts = {}, hoverFrames = {}, steps = {} }
+    local group = {
+        def = def, state = ns.NewGroup(view, alpha), stale = true,
+        frames = {}, missing = {}, lifts = {}, hoverFrames = {}, steps = {},
+    }
     for _, path in ipairs(def.frames) do
         local frame = find(path)
         if frame then
             group.frames[#group.frames + 1] = frame
-        elseif reportMissing then
-            print(("Wane: no frame named %s (group %s)"):format(path, def.name))
+        else
+            group.missing[#group.missing + 1] = path
         end
     end
     for name, condition in pairs(view.conditions) do
@@ -50,12 +54,34 @@ local function makeGroup(def, alpha, reportMissing)
     return group
 end
 
--- Groups start fully shown so they fade to rest rather than vanish.
-local function build(reportMissing)
+-- Remakes every group from the saved settings. A group carries on from the alpha it was at
+-- (renamed maps a new name to the old one), a new one starts fully shown so it fades to rest
+-- rather than vanish, and a frame no group holds any more is shown again.
+function ns.Rebuild(renamed)
+    local old, held = groups, {}
     groups = {}
-    for index, def in ipairs(ns.groups) do
-        local group = makeGroup(def, 1, reportMissing)
+    for index, def in ipairs(ns.Defs(WaneDB, ns.groups)) do
+        local before = old[renamed and renamed[def.name] or def.name]
+        local group = makeGroup(def, before and before.state.alpha or 1)
         groups[index], groups[def.name] = group, group
+        for _, frame in ipairs(group.frames) do held[frame] = true end
+    end
+    for _, group in ipairs(old) do
+        for _, frame in ipairs(group.frames) do
+            if not held[frame] then frame:SetAlpha(1) end
+        end
+    end
+end
+
+-- A frame from an addon that loads on demand does not exist at login.
+local function findMissing(group)
+    for index = #group.missing, 1, -1 do
+        local frame = find(group.missing[index])
+        if frame then
+            table.remove(group.missing, index)
+            group.frames[#group.frames + 1] = frame
+            group.stale = true
+        end
     end
 end
 
@@ -95,13 +121,15 @@ local function markStale()
     end
 end
 
-local sinceHover = 0
+local sinceHover, sinceMissing = 0, 0
 driver:SetScript("OnUpdate", function(_, elapsed)
     local now = GetTime()
-    sinceHover = sinceHover + elapsed
-    local poll = sinceHover >= HOVER_INTERVAL
+    sinceHover, sinceMissing = sinceHover + elapsed, sinceMissing + elapsed
+    local poll, look = sinceHover >= HOVER_INTERVAL, sinceMissing >= MISSING_INTERVAL
     if poll then sinceHover = 0 end
+    if look then sinceMissing = 0 end
     for _, group in ipairs(groups) do
+        if look then findMissing(group) end
         while group.steps[1] and now >= group.steps[1].at do
             ns.SetCondition(group.state, "preview", table.remove(group.steps, 1).active, now)
         end
@@ -120,14 +148,13 @@ end
 
 function ns.SetEnabled(enabled)
     WaneDB.enabled = enabled
-    build()
-    if not enabled then
-        for _, group in ipairs(groups) do
-            for _, frame in ipairs(group.frames) do
-                frame:SetAlpha(1)
-            end
+    for _, group in ipairs(groups) do
+        for _, frame in ipairs(group.frames) do
+            frame:SetAlpha(1)
         end
     end
+    groups = {}
+    ns.Rebuild()
     driver:SetShown(enabled)
 end
 
@@ -139,6 +166,8 @@ function ns.GroupFrames(name)
     return groups[name].frames
 end
 
+ns.Find = find
+
 -- Shows the group, holds, and lets it go, so a changed setting can be seen.
 function ns.Preview(name)
     local group, now = groups[name], GetTime()
@@ -148,15 +177,9 @@ function ns.Preview(name)
     }
 end
 
--- Remakes a group from its saved settings, carrying on from the alpha it is at.
+-- After a changed setting: remakes the groups and shows the changed one.
 function ns.Commit(name)
-    local old = groups[name]
-    local group = makeGroup(old.def, old.state.alpha)
-    group.stale = true
-    groups[name] = group
-    for index, other in ipairs(groups) do
-        if other == old then groups[index] = group end
-    end
+    ns.Rebuild()
     ns.Preview(name)
 end
 
@@ -169,7 +192,7 @@ local handlers = {
     PLAYER_LOGIN = function()
         WaneDB = WaneDB or {}
         WaneDB.groups = WaneDB.groups or {}
-        build(true)
+        ns.Rebuild()
         driver:SetShown(ns.IsEnabled())
     end,
     PLAYER_REGEN_DISABLED = function() announce("combat", true) end,

@@ -72,7 +72,8 @@ local clampBar = {
 local function anything()
     return setmetatable({}, { __index = function() return function() return anything() end end })
 end
-UIParent, UISpecialFrames = anything(), {}
+UIParent, UISpecialFrames, StaticPopupDialogs = anything(), {}, {}
+function EnumerateFrames() end
 local driverTaken = false
 function CreateFrame(kind)
     if kind == "StatusBar" then return clampBar end
@@ -82,7 +83,7 @@ function CreateFrame(kind)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Wane.lua", "Window.lua" }) do
+for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Groups.lua", "Frames.lua", "Wane.lua", "Window.lua", "Picker.lua" }) do
     assert(loadfile(file))("Wane", ns)
 end
 
@@ -107,14 +108,19 @@ wait(1)
 eq(shown(), true, "nothing is touched before login")
 
 fire("PLAYER_LOGIN")
-eq(#said, 1, "the missing bar is reported once")
-eq(said[1]:find("MultiBar7", 1, true) ~= nil, true, "and named")
+eq(#said, 0, "a frame this client lacks is not an error")
 wait(0.1)
 local low, high = alphas()
 eq(low > 0 and high < 1, true, "the bars fade out after login, not snap")
 eq(low, high, "and move together")
 wait(2)
 eq(hidden(), true, "the bars rest hidden")
+
+-- A frame that only appears later, as one from an addon loaded on demand does, joins its group.
+MultiBar7 = fakeFrame()
+BARS[#BARS + 1] = "MultiBar7"
+wait(1.5)
+eq(hidden(), true, "a frame made after login is picked up")
 
 MultiBarLeft.over = true
 wait(1)
@@ -227,7 +233,6 @@ eq(hidden(), true, "then lets it go")
 ns.Store(WaneDB, "Bars", "combat", "enabled", false)
 ns.Store(WaneDB, "Bars", "hover", "alpha", 0.5)
 ns.Commit("Bars")
-eq(#said, reports, "remaking a group does not report its missing frames again")
 wait(0.5)
 local low, high = alphas()
 eq(low == 0.5 and high == 0.5, true, "a committed change previews at the group's new peak")
@@ -248,6 +253,42 @@ inCombat = false
 fire("PLAYER_REGEN_ENABLED")
 wait(5)
 
+-- Editing the groups
+ns.AddGroup(WaneDB, ns.groups, "Map")
+Minimap = fakeFrame()
+ns.AddFrame(WaneDB, ns.groups, "Map", "Minimap")
+ns.Store(WaneDB, "Map", "hover", "enabled", true)
+ns.Rebuild()
+eq(hidden(), true, "editing one group does not disturb the others")
+wait(2)
+eq(Minimap.alpha, 0, "a new group hides its frame")
+Minimap.over = true
+wait(1)
+eq(Minimap.alpha, 1, "and shows it on its conditions")
+Minimap.over = false
+wait(3)
+
+ns.RenameGroup(WaneDB, ns.groups, "Bars", "Action")
+ns.Rebuild({ Action = "Bars" })
+wait(0.02)
+eq(hidden(), true, "a renamed group carries on where it was")
+eq(ns.GroupView("Action").conditions.combat.enabled, true, "under its new name")
+
+ns.RemoveFrame(WaneDB, ns.groups, "Map", "Minimap")
+ns.Rebuild()
+eq(Minimap.alpha, 1, "a frame taken out of its group is shown again")
+ns.DeleteGroup(WaneDB, ns.groups, "Action")
+ns.Rebuild()
+eq(shown(), true, "as are the frames of a deleted group")
+wait(2)
+eq(shown(), true, "which stay that way")
+
+ns.RestoreDefaults(WaneDB)
+ns.Rebuild()
+wait(3)
+eq(hidden(), true, "restoring the defaults brings the starter groups back")
+
+ns.PickFrame(function() end)
 SlashCmdList.WANE("")
 SlashCmdList.WANE("")
 reports = #said

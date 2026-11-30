@@ -8,5 +8,8 @@
 Core.lua
 Config.lua
 Secret.lua
+Groups.lua
+Frames.lua
 Wane.lua
 Window.lua
+Picker.lua
