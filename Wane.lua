@@ -16,7 +16,11 @@ local function find(path)
     return object
 end
 
+-- The conditions this file reports itself: hover by polling, the others from events.
+ns.Announced = { hover = true, combat = true, target = true }
+
 local function announce(condition, active)
+    assert(ns.Announced[condition], condition)
     local now = GetTime()
     for _, group in ipairs(groups) do
         ns.SetCondition(group.state, condition, active, now)

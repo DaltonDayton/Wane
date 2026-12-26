@@ -92,10 +92,30 @@ end
 -- Settings: what the player changed is saved apart from the definitions in Config.lua,
 -- and laid over them when a group is made.
 
-ns.ConditionNames = {
-    "hover", "combat", "target", "health", "mana",
-    "mounted", "instance", "group", "resting", "casting", "dead", "pet", "modifier",
+-- The built-in conditions, in the order they are shown, each with its label in the window.
+-- This is the one list of them. Each also needs something that reports it: an event or the
+-- hover poll (Wane.lua), ns.Lifts (Secret.lua) or ns.Checks (Conditions.lua). The smoke test
+-- fails for a name with nothing behind it, and for a lift or check that is not listed here.
+local CONDITIONS = {
+    { "hover", "Mouse over" },
+    { "combat", "In combat" },
+    { "target", "Have a target" },
+    { "health", "Health not full" },
+    { "mana", "Mana not full" },
+    { "mounted", "Mounted" },
+    { "instance", "In a dungeon or raid" },
+    { "group", "In a group" },
+    { "resting", "In a city or inn" },
+    { "casting", "Casting" },
+    { "dead", "Dead" },
+    { "pet", "Have a pet" },
+    { "modifier", "Modifier key held" },
 }
+ns.ConditionNames, ns.ConditionLabels = {}, {}
+for index, condition in ipairs(CONDITIONS) do
+    ns.ConditionNames[index] = condition[1]
+    ns.ConditionLabels[condition[1]] = condition[2]
+end
 
 -- A custom condition is a macro conditional, and is known by its own text.
 function ns.IsCustom(name)

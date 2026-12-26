@@ -8,21 +8,6 @@ local MIN_WIDTH, MIN_HEIGHT = PANE_X + PANE_WIDTH + 12, 410
 local ROW_HEIGHT = 24
 local CONDITION_HEIGHT = 26
 
-local LABELS = {
-    hover = "Mouse over",
-    combat = "In combat",
-    target = "Have a target",
-    health = "Health not full",
-    mana = "Mana not full",
-    mounted = "Mounted",
-    instance = "In a dungeon or raid",
-    group = "In a group",
-    resting = "In a city or inn",
-    casting = "Casting",
-    dead = "Dead",
-    pet = "Have a pet",
-    modifier = "Modifier key held",
-}
 local EASINGS = { "linear", "inCubic", "outCubic", "inOutSine" }
 local EASING_LABELS = { linear = "Even", inCubic = "Slow start", outCubic = "Slow finish", inOutSine = "Smooth" }
 
@@ -402,7 +387,7 @@ local function refreshFade(view)
         conditionRows[index] = row
         local condition, lift = view.conditions[name], ns.Lifts[name] ~= nil
         row.name, row.on, row.hide = name, condition.enabled, condition.hide
-        row.label:SetText(LABELS[name] or name)
+        row.label:SetText(ns.ConditionLabels[name] or name)
         row.enabled.Set(condition.enabled)
         row.alpha.Set(condition.alpha)
         row.linger.Set(condition.linger)

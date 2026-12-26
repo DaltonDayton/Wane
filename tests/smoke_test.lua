@@ -135,6 +135,19 @@ for line in io.lines("Wane.toc") do
 end
 eq(loaded > 0, true, "Wane.toc lists the addon's files")
 
+-- A condition is named in one list (Core.lua) and reported from one of three places.
+local listed = {}
+for _, name in ipairs(ns.ConditionNames) do
+    listed[name] = true
+    local sources = (ns.Announced[name] and 1 or 0) + (ns.Lifts[name] and 1 or 0) + (ns.Checks[name] and 1 or 0)
+    eq(sources, 1, name .. " is reported from exactly one place")
+end
+for _, sources in ipairs({ ns.Announced, ns.Lifts, ns.Checks }) do
+    for name in pairs(sources) do
+        eq(listed[name], true, name .. " is in the list of conditions in Core.lua")
+    end
+end
+
 local function fire(event) driver.scripts.OnEvent(driver, event) end
 local function wait(seconds)
     for _ = 1, seconds * 50 do
