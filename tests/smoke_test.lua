@@ -123,9 +123,17 @@ function CreateFrame(kind)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Known.lua", "Groups.lua", "Frames.lua", "Conditions.lua", "Range.lua", "Wane.lua", "Window.lua", "Picker.lua", "Indicator.lua", "Minimap.lua" }) do
-    assert(loadfile(file))("Wane", ns)
+-- The files and their order come from Wane.toc, as they do in the game. The libraries are
+-- stood in for above.
+local loaded = 0
+for line in io.lines("Wane.toc") do
+    local file = line:gsub("\r", ""):gsub("\\", "/")
+    if file:find("%.lua$") and not file:find("^#") and not file:find("^Libs/") then
+        assert(loadfile(file))("Wane", ns)
+        loaded = loaded + 1
+    end
 end
+eq(loaded > 0, true, "Wane.toc lists the addon's files")
 
 local function fire(event) driver.scripts.OnEvent(driver, event) end
 local function wait(seconds)
