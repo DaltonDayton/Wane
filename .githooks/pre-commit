@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the offline tests before a commit. Switched on per clone with:
+#   git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/.claude/skills/verify/verify.sh" offline

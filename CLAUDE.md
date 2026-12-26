@@ -3,6 +3,9 @@
 A World of Warcraft addon for the `_forever_` client. Run the `verify` skill after any change to
 the Lua or the `.toc`.
 
+The tests run before every commit through `.githooks/pre-commit`. A new clone switches that on
+with `git config core.hooksPath .githooks`.
+
 ## Rules and what enforces them
 
 Add a row when the operator corrects a mistake. Prefer a row whose enforcer fails on its own; drop
