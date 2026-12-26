@@ -1,0 +1,18 @@
+# Wane
+
+A World of Warcraft addon for the `_forever_` client. Run the `verify` skill after any change to
+the Lua or the `.toc`.
+
+## Rules and what enforces them
+
+Add a row when the operator corrects a mistake. Prefer a row whose enforcer fails on its own; drop
+a row once its mistake cannot happen.
+
+| Rule | Enforced by |
+| --- | --- |
+| A built-in condition is named once, in `CONDITIONS` in `Core.lua`, and reported from exactly one of `ns.Announced`, `ns.Lifts`, `ns.Checks`. | `tests/smoke_test.lua`: "is reported from exactly one place", "is in the list of conditions in Core.lua" |
+| Never do arithmetic on, order or concatenate a value the client keeps secret (health, mana, a lifted alpha). Hand it to the client: `ns.Max`, `SetAlpha`, a curve. | `tests/smoke_test.lua`: its fake health and mana raise "the addon used a secret value" |
+| Never test a possibly secret value for truth or with `==` before `issecretvalue` says it is plain. | Nothing: Lua cannot trap either. Judgment. |
+| Every file in `Wane.toc` loads without error against the fake client. | `tests/smoke_test.lua` reads its file list from `Wane.toc` |
+| Routine verification has no steps for the user in the game. A one-off check is asked for once, when a change needs it. | Nothing: judgment. Stated in `.claude/skills/verify/SKILL.md` |
+| Never send keys or clicks to the game window. | Nothing. Stated in `.claude/skills/verify/SKILL.md` |
