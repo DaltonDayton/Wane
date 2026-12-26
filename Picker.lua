@@ -37,7 +37,8 @@ local function show()
             banner.status:SetText("Already in the group " .. holder)
             banner.status:SetTextColor(1, 0.5, 0.45)
         else
-            banner.status:SetText("Click to add it")
+            local standIn = ns.StandIns[step.path]
+            banner.status:SetText("Click to add " .. (standIn and standIn.label or "it"))
             banner.status:SetTextColor(1, 1, 1)
         end
     end

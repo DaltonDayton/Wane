@@ -165,4 +165,68 @@ eq(db.groups.Bars.fadeIn, 0.3, "group value stored")
 eq(db.groups.Bars.conditions.combat.alpha, 0.5, "condition value stored")
 eq(db.groups.Bars.conditions.combat.enabled, false, "beside the earlier one")
 
+-- Hide conditions: one that is active sends the group to rest, whatever else wants it shown.
+group = ns.NewGroup({
+    rest = 0.1,
+    conditions = { combat = {}, mounted = { hide = true, linger = 2 }, dead = { hide = true } },
+})
+ns.SetCondition(group, "combat", true, 0)
+eq(ns.Target(group), 1, "shown by a show condition")
+ns.SetCondition(group, "mounted", true, 0)
+eq(ns.Target(group), 0.1, "a hide condition wins")
+ns.SetCondition(group, "mounted", false, 10)
+ns.Update(group, 11)
+eq(ns.Target(group), 0.1, "and lingers like any other")
+ns.Update(group, 12)
+eq(ns.Target(group), 1, "then lets the group show again")
+ns.SetCondition(group, "combat", false, 12)
+ns.SetCondition(group, "dead", true, 12)
+eq(ns.Target(group), 0.1, "with nothing to hide, a hide condition changes nothing")
+
+-- View lists every built-in condition, then the group's custom ones.
+view = ns.View({ name = "Bars", frames = {}, conditions = { mounted = { hide = true } } },
+    { conditions = { ["[group:raid]"] = { enabled = true, alpha = 0.5 }, ["[combat,group]"] = { enabled = false } } })
+eq(view.conditions.mounted.hide, true, "hide carries over")
+eq(view.conditions.combat.hide, false, "and defaults to show")
+eq(view.conditions.resting.enabled, false, "the newer built-ins are listed too")
+eq(view.conditions["[group:raid]"].alpha, 0.5, "a custom condition is listed with its values")
+eq(view.conditions["[combat,group]"].enabled, false, "on or off")
+eq(view.names[#view.names - 1] .. view.names[#view.names], "[combat,group][group:raid]", "custom ones come last, in order")
+eq(view.names[1], "hover", "after the built-ins")
+
+-- Custom conditions are macro conditionals.
+eq(ns.IsCustom("[group:raid]"), true, "brackets mark a custom condition")
+eq(ns.IsCustom("combat"), false, "a built-in is not one")
+eq(ns.CleanCondition("  [mod:shift]  "), "[mod:shift]", "trimmed")
+eq(ns.CleanCondition("[mounted][swimming]"), "[mounted][swimming]", "several bracket groups are fine")
+eq(ns.CleanCondition("mounted"), nil, "it has to be in brackets")
+eq(ns.CleanCondition("[mounted] show"), nil, "with nothing after them")
+eq(ns.CleanCondition(""), nil, "and not empty")
+
+db = { groups = {} }
+ns.Store(db, "Bars", "[group:raid]", "enabled", true)
+ns.RemoveCondition(db, "Bars", "[group:raid]")
+eq(db.groups.Bars.conditions["[group:raid]"], nil, "a custom condition can be removed")
+ns.RemoveCondition(db, "Meter", "[group:raid]")
+eq(db.groups.Meter, nil, "removing from a group with nothing saved is not an error")
+
+-- Active: a group can be switched off without losing its settings. The starter groups begin
+-- off, so installing the addon hides nothing until the player picks what to hide.
+eq(ns.View({ name = "Mine", frames = {}, conditions = {} }).active, true, "a group is active unless it says otherwise")
+local starterGroup = { name = "Bars", frames = {}, active = false, conditions = { hover = {} } }
+eq(ns.View(starterGroup).active, false, "a starter group can begin switched off")
+eq(ns.View(starterGroup, { active = true }).active, true, "and be switched on")
+eq(ns.Effective(starterGroup, { active = true }).active, true, "which the running group sees")
+
+-- ResetGroup: forgets a group's settings, but not whether it is switched on.
+db = { groups = { Bars = { active = true, rest = 0.4, conditions = { hover = { alpha = 0.5 } } }, Meter = { rest = 0.2 } } }
+ns.ResetGroup(db, "Bars")
+eq(db.groups.Bars.rest, nil, "settings forgotten")
+eq(db.groups.Bars.conditions, nil, "conditions too")
+eq(db.groups.Bars.active, true, "still switched on")
+ns.ResetGroup(db, "Meter")
+eq(db.groups.Meter, nil, "nothing is kept for a group that was never switched")
+ns.ResetGroup(db, "Gone")
+eq(db.groups.Gone, nil, "a group with nothing saved is not an error")
+
 print(("core_test: %d checks passed"):format(count))

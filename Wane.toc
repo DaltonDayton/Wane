@@ -4,12 +4,23 @@
 ## Author: Xavaat
 ## Version: @project-version@
 ## SavedVariables: WaneDB
+## IconTexture: Interface\AddOns\Wane\icon
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
 
 Core.lua
 Config.lua
 Secret.lua
+Known.lua
 Groups.lua
 Frames.lua
+Conditions.lua
+Range.lua
 Wane.lua
 Window.lua
 Picker.lua
+Indicator.lua
+Minimap.lua

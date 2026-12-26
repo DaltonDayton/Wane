@@ -3,8 +3,10 @@ local _, ns = ...
 local ACCENT = { 0.38, 0.72, 0.92 }
 local COMMIT_DELAY = 0.25 -- a dragged slider changes many times; the groups are remade once it rests
 local PANE_X = 186        -- left edge of the settings, right of the group list
-local PANE_WIDTH = 548
+local PANE_WIDTH = 600    -- at the window's narrowest; the controls of a condition row need it all
+local MIN_WIDTH, MIN_HEIGHT = PANE_X + PANE_WIDTH + 12, 410
 local ROW_HEIGHT = 24
+local CONDITION_HEIGHT = 26
 
 local LABELS = {
     hover = "Mouse over",
@@ -12,6 +14,14 @@ local LABELS = {
     target = "Have a target",
     health = "Health not full",
     mana = "Mana not full",
+    mounted = "Mounted",
+    instance = "In a dungeon or raid",
+    group = "In a group",
+    resting = "In a city or inn",
+    casting = "Casting",
+    dead = "Dead",
+    pet = "Have a pet",
+    modifier = "Modifier key held",
 }
 local EASINGS = { "linear", "inCubic", "outCubic", "inOutSine" }
 local EASING_LABELS = { linear = "Even", inCubic = "Slow start", outCubic = "Slow finish", inOutSine = "Smooth" }
@@ -19,8 +29,8 @@ local EASING_LABELS = { linear = "Even", inCubic = "Slow start", outCubic = "Slo
 local window, selected, commitAt
 local tab = "fade"
 local loading = false -- set while the controls are filled, which is not the player changing them
-local controls = { conditions = {}, tabs = {}, panes = {} }
-local groupButtons, frameRows, highlights = {}, {}, {}
+local controls = { tabs = {}, panes = {} }
+local groupButtons, frameRows, conditionRows, highlights = {}, {}, {}, {}
 local refresh
 
 local function percent(value) return ("%.0f%%"):format(value * 100) end
@@ -122,18 +132,19 @@ local function input(parent, width, onEnter)
 end
 
 -- [caption][track][value]. onChange gets the value snapped to the step.
-local function slider(parent, caption, captionWidth, low, high, step, format, onChange)
+local function slider(parent, caption, captionWidth, low, high, step, format, onChange, trackWidth)
+    trackWidth = trackWidth or 100
     local holder = CreateFrame("Frame", nil, parent)
-    holder:SetSize(captionWidth + 150, 18)
+    holder:SetSize(captionWidth + trackWidth + 50, 18)
     local name = label(holder, "GameFontHighlightSmall", caption)
     name:SetPoint("LEFT")
     name:SetWidth(captionWidth)
     local value = label(holder, "GameFontHighlightSmall")
-    value:SetPoint("LEFT", captionWidth + 110, 0)
+    value:SetPoint("LEFT", captionWidth + trackWidth + 10, 0)
 
     local bar = CreateFrame("Slider", nil, holder)
     bar:SetOrientation("HORIZONTAL")
-    bar:SetSize(100, 16)
+    bar:SetSize(trackWidth, 16)
     bar:SetPoint("LEFT", captionWidth, 0)
     bar:SetMinMaxValues(low, high)
     bar:SetValueStep(step)
@@ -164,6 +175,55 @@ local function slider(parent, caption, captionWidth, low, high, step, format, on
         bar:EnableMouse(active)
     end
     return holder
+end
+
+ns.Widgets = { label = label, button = button, check = check, input = input, slider = slider }
+
+-- A list taller than its window, moved with the mouse wheel or the bar on its right, which is
+-- only there when there is more to see. The caller places the scroll frame; the list takes its
+-- width from it, so rows anchored to both sides of the list stretch with the window.
+local function scroller(parent, rowHeight)
+    local scroll = CreateFrame("ScrollFrame", nil, parent)
+    local list = CreateFrame("Frame", nil, scroll)
+    list:SetSize(1, 1)
+    scroll:SetScrollChild(list)
+
+    local bar = CreateFrame("Slider", nil, scroll)
+    bar:SetOrientation("VERTICAL")
+    bar:SetPoint("TOPRIGHT")
+    bar:SetPoint("BOTTOMRIGHT")
+    bar:SetWidth(6)
+    bar:SetMinMaxValues(0, 0)
+    bar:SetValue(0)
+    fill(bar, "BACKGROUND", 1, 1, 1, 0.08)
+    local thumb = bar:CreateTexture(nil, "OVERLAY")
+    thumb:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.9)
+    thumb:SetSize(6, 30)
+    bar:SetThumbTexture(thumb)
+    bar:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
+
+    local rows = 0
+    local function fit()
+        local visible, total = scroll:GetHeight(), rows * rowHeight
+        local furthest = math.max(0, total - visible)
+        list:SetSize(math.max(1, scroll:GetWidth() - 14), math.max(1, total))
+        bar:SetMinMaxValues(0, furthest)
+        bar:SetValue(math.min(bar:GetValue(), furthest))
+        bar:SetShown(furthest > 0)
+        if furthest > 0 then thumb:SetHeight(math.max(16, visible * visible / total)) end
+    end
+    scroll:SetScript("OnSizeChanged", fit)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local _, furthest = bar:GetMinMaxValues()
+        bar:SetValue(math.max(0, math.min(furthest, bar:GetValue() - delta * rowHeight)))
+    end)
+    function list.SetRows(count)
+        rows = count
+        bar:SetValue(0)
+        fit()
+    end
+    return list, scroll
 end
 
 -- A button that steps through the easing curves.
@@ -240,10 +300,11 @@ local function choose(name)
 end
 
 local function addFrame(path)
-    local added, why = ns.AddFrame(ns.DB(), ns.groups, selected, path)
-    if not added then return say(why) end
+    local added, standIn = ns.AddFrame(ns.DB(), ns.groups, selected, path)
+    if not added then return say(standIn) end
     controls.path:SetText("")
     restructure()
+    if standIn then say(("added %s as a whole, as %s"):format(standIn.label, added)) end
 end
 
 local function refreshGroups()
@@ -251,17 +312,83 @@ local function refreshGroups()
     for index, def in ipairs(list) do
         local groupButton = groupButtons[index]
         if not groupButton then
-            groupButton = marked(button(window, "", 150), "LEFT")
-            groupButton:SetPoint("TOPLEFT", 16, -24 - index * 26)
+            groupButton = marked(button(window, "", 126), "LEFT")
+            groupButton:SetPoint("TOPLEFT", 40, -24 - index * 26)
+            -- The tick switches the group on and off; the rows are reused, so it asks which it holds.
+            groupButton.active = check(window, function(checked)
+                ns.Store(ns.DB(), groupButton.name, nil, "active", checked)
+                restructure()
+            end)
+            groupButton.active:SetPoint("RIGHT", groupButton, "LEFT", -6, 0)
             groupButtons[index] = groupButton
         end
+        local active = ns.GroupView(def.name).active
+        groupButton.name = def.name
         groupButton.text:SetText(def.name)
+        groupButton.text:SetAlpha(active and 1 or 0.5)
         groupButton.mark:SetShown(def.name == selected)
+        groupButton.active.Set(active)
         groupButton:SetScript("OnClick", function() choose(def.name) end)
         groupButton:Show()
+        groupButton.active:Show()
     end
-    for index = #list + 1, #groupButtons do groupButtons[index]:Hide() end
+    for index = #list + 1, #groupButtons do
+        groupButtons[index]:Hide()
+        groupButtons[index].active:Hide()
+    end
     controls.newGroup:SetPoint("TOPLEFT", 16, -24 - (#list + 1) * 26)
+end
+
+-- A condition that is off has its controls dimmed, and one that hides has no alpha to set.
+local function dimRow(row)
+    row.mode:SetAlpha(row.on and 1 or 0.35)
+    row.mode.text:SetText(row.hide and "Hide" or "Show")
+    row.alpha.SetActive(row.on and not row.hide)
+    row.linger.SetActive(row.on)
+    row.soft.SetActive(row.on)
+end
+
+-- The rows are reused for whichever condition lands on them, so each asks what it holds now.
+local function conditionRow(index)
+    -- Laid out from the right, so a wider window gives the room to the label.
+    local row = CreateFrame("Frame", nil, controls.conditionList)
+    row:SetHeight(CONDITION_HEIGHT - 2)
+    row:SetPoint("TOPLEFT", 0, -(index - 1) * CONDITION_HEIGHT)
+    row:SetPoint("TOPRIGHT", 0, -(index - 1) * CONDITION_HEIGHT)
+    local function change(key)
+        return function(value) store(row.name, key)(value) end
+    end
+    row.enabled = check(row, function(checked)
+        row.on = checked
+        dimRow(row)
+        change("enabled")(checked)
+    end)
+    row.enabled:SetPoint("LEFT")
+    row.mode = button(row, "", 46, function()
+        row.hide = not row.hide
+        dimRow(row)
+        change("hide")(row.hide)
+    end)
+    row.mode:SetPoint("RIGHT", -384, 0)
+    row.label = label(row, "GameFontHighlightSmall")
+    row.label:SetPoint("LEFT", row.enabled, "RIGHT", 8, 0)
+    row.label:SetPoint("RIGHT", row.mode, "LEFT", -8, 0)
+    row.label:SetWordWrap(false)
+    row.alpha = slider(row, "Alpha", 38, 0, 1, 0.05, percent, change("alpha"), 84)
+    row.alpha:SetPoint("RIGHT", -206, 0)
+    -- Health and mana cannot linger (see Secret.lua); they fade over the last of the bar instead.
+    row.linger = slider(row, "Linger", 44, 0, 5, 0.1, seconds, change("linger"), 84)
+    row.linger:SetPoint("RIGHT", -24, 0)
+    row.soft = slider(row, "Soften", 44, 0, 0.25, 0.01, percent, change("soft"), 84)
+    row.soft:SetPoint("RIGHT", -24, 0)
+    row.remove = button(row, "x", 20, function()
+        ns.RemoveCondition(ns.DB(), selected, row.name)
+        commitAt = nil
+        ns.Commit(selected)
+        refresh()
+    end)
+    row.remove:SetPoint("RIGHT")
+    return row
 end
 
 local function refreshFade(view)
@@ -270,14 +397,25 @@ local function refreshFade(view)
     controls.fadeOut.Set(view.fadeOut)
     controls.easeIn.Set(view.easeIn)
     controls.easeOut.Set(view.easeOut)
-    for name, row in pairs(controls.conditions) do
-        local condition = view.conditions[name]
+    for index, name in ipairs(view.names) do
+        local row = conditionRows[index] or conditionRow(index)
+        conditionRows[index] = row
+        local condition, lift = view.conditions[name], ns.Lifts[name] ~= nil
+        row.name, row.on, row.hide = name, condition.enabled, condition.hide
+        row.label:SetText(LABELS[name] or name)
         row.enabled.Set(condition.enabled)
         row.alpha.Set(condition.alpha)
-        row.alpha.SetActive(condition.enabled)
-        row.extra.Set(condition[row.extraKey])
-        row.extra.SetActive(condition.enabled)
+        row.linger.Set(condition.linger)
+        row.soft.Set(condition.soft)
+        row.mode:SetShown(not lift)
+        row.linger:SetShown(not lift)
+        row.soft:SetShown(lift)
+        row.remove:SetShown(ns.IsCustom(name))
+        dimRow(row)
+        row:Show()
     end
+    for index = #view.names + 1, #conditionRows do conditionRows[index]:Hide() end
+    controls.conditionList.SetRows(#view.names)
 end
 
 local function refreshFrames(view)
@@ -286,8 +424,9 @@ local function refreshFrames(view)
         local row = frameRows[index]
         if not row then
             row = CreateFrame("Frame", nil, controls.list)
-            row:SetSize(PANE_WIDTH - 20, ROW_HEIGHT - 2)
+            row:SetHeight(ROW_HEIGHT - 2)
             row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+            row:SetPoint("TOPRIGHT", 0, -(index - 1) * ROW_HEIGHT)
             row.path = label(row, "GameFontHighlightSmall")
             row.path:SetPoint("LEFT", 4, 0)
             row.remove = button(row, "Remove", 64)
@@ -305,8 +444,7 @@ local function refreshFrames(view)
         row:Show()
     end
     for index = #view.frames + 1, #frameRows do frameRows[index]:Hide() end
-    controls.list:SetHeight(math.max(1, #view.frames * ROW_HEIGHT))
-    controls.scroll:SetVerticalScroll(0)
+    controls.list.SetRows(#view.frames)
     controls.empty:SetShown(#view.frames == 0)
 end
 
@@ -320,6 +458,7 @@ function refresh()
     controls.message:SetText("")
     refreshGroups()
     controls.enabled.Set(ns.IsEnabled())
+    controls.minimap.Set(ns.IsMinimapShown())
     controls.heading:SetText(selected or "No groups. Make one on the left.")
     for name, pane in pairs(controls.panes) do
         pane:SetShown(selected ~= nil and name == tab)
@@ -348,30 +487,28 @@ local function buildFade(pane)
     controls.easeOut = easing(pane, "easeOut")
     controls.easeOut:SetPoint("LEFT", controls.fadeOut, "RIGHT", 16, 0)
 
-    label(pane, "GameFontDisableSmall", "SHOW WHEN"):SetPoint("TOPLEFT", PANE_X, -190)
-    for index, name in ipairs(ns.ConditionNames) do
-        local y = -182 - index * 26
-        local row = {}
-        row.enabled = check(pane, function(checked)
-            row.alpha.SetActive(checked)
-            row.extra.SetActive(checked)
-            store(name, "enabled")(checked)
-        end)
-        row.enabled:SetPoint("TOPLEFT", PANE_X, y - 1)
-        label(pane, "GameFontHighlightSmall", LABELS[name]):SetPoint("LEFT", row.enabled, "RIGHT", 8, 0)
-        row.alpha = slider(pane, "Alpha", 44, 0, 1, 0.05, percent, store(name, "alpha"))
-        row.alpha:SetPoint("TOPLEFT", PANE_X + 150, y)
-        -- Health and mana cannot linger (see Secret.lua); they fade over the last of the bar instead.
-        if ns.Lifts[name] then
-            row.extraKey = "soft"
-            row.extra = slider(pane, "Soften", 50, 0, 0.25, 0.01, percent, store(name, "soft"))
-        else
-            row.extraKey = "linger"
-            row.extra = slider(pane, "Linger", 50, 0, 5, 0.1, seconds, store(name, "linger"))
-        end
-        row.extra:SetPoint("TOPLEFT", PANE_X + 350, y)
-        controls.conditions[name] = row
+    label(pane, "GameFontDisableSmall", "CONDITIONS"):SetPoint("TOPLEFT", PANE_X, -190)
+    local scroll
+    controls.conditionList, scroll = scroller(pane, CONDITION_HEIGHT)
+    scroll:SetPoint("TOPLEFT", PANE_X, -208)
+    scroll:SetPoint("BOTTOMRIGHT", -12, 78)
+
+    local function addCondition(text)
+        local name = ns.CleanCondition(text)
+        if not name then return say("a custom condition is a macro conditional in brackets, like [group:raid]") end
+        if ns.GroupView(selected).conditions[name] then return say("that condition is already listed") end
+        ns.Store(ns.DB(), selected, name, "enabled", true)
+        controls.custom:SetText("")
+        commitAt = nil
+        ns.Commit(selected)
+        refresh()
     end
+    controls.custom = input(pane, 240, addCondition)
+    controls.custom:SetPoint("BOTTOMLEFT", PANE_X, 46)
+    local add = button(pane, "Add condition", 110, function() addCondition(controls.custom:GetText()) end)
+    add:SetPoint("LEFT", controls.custom, "RIGHT", 8, 0)
+    label(pane, "GameFontDisableSmall", "A macro conditional, like [group:raid]")
+        :SetPoint("LEFT", add, "RIGHT", 10, 0)
 
     button(pane, "Preview", 90, function() ns.Preview(selected) end):SetPoint("BOTTOMLEFT", PANE_X, 16)
     button(pane, "Reset settings", 110, function()
@@ -396,17 +533,10 @@ local function buildFrames(pane)
         :SetPoint("LEFT", controls.name, "RIGHT", 8, 0)
 
     label(pane, "GameFontDisableSmall", "FRAMES"):SetPoint("TOPLEFT", PANE_X, -134)
-    controls.scroll = CreateFrame("ScrollFrame", nil, pane)
-    controls.scroll:SetPoint("TOPLEFT", PANE_X, -152)
-    controls.scroll:SetSize(PANE_WIDTH - 20, 8 * ROW_HEIGHT)
-    controls.list = CreateFrame("Frame", nil, controls.scroll)
-    controls.list:SetSize(PANE_WIDTH - 20, 1)
-    controls.scroll:SetScrollChild(controls.list)
-    controls.scroll:EnableMouseWheel(true)
-    controls.scroll:SetScript("OnMouseWheel", function(self, delta)
-        local furthest = math.max(0, controls.list:GetHeight() - self:GetHeight())
-        self:SetVerticalScroll(math.max(0, math.min(furthest, self:GetVerticalScroll() - delta * ROW_HEIGHT)))
-    end)
+    local scroll
+    controls.list, scroll = scroller(pane, ROW_HEIGHT)
+    scroll:SetPoint("TOPLEFT", PANE_X, -152)
+    scroll:SetPoint("BOTTOMRIGHT", -12, 78)
     controls.empty = label(pane, "GameFontDisable", "No frames yet. Pick one, or type its name below.")
     controls.empty:SetPoint("TOPLEFT", PANE_X + 4, -158)
 
@@ -425,14 +555,14 @@ local function buildFrames(pane)
     button(pane, "Delete group", 110, function()
         StaticPopup_Show("WANE_DELETE_GROUP", selected, nil, selected)
     end):SetPoint("BOTTOMLEFT", PANE_X, 16)
-    controls.message = label(pane, "GameFontHighlightSmall")
-    controls.message:SetPoint("BOTTOMLEFT", PANE_X + 122, 21)
-    controls.message:SetTextColor(1, 0.5, 0.45)
 end
 
 local function build()
+    local saved = ns.DB().window or {}
     window = CreateFrame("Frame", "WaneWindow", UIParent)
-    window:SetSize(PANE_X + PANE_WIDTH + 12, 420)
+    window:SetSize(saved.width or MIN_WIDTH, saved.height or 480)
+    window:SetResizable(true)
+    window:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, 1600, 1200)
     window:SetPoint("CENTER")
     window:SetFrameStrata("DIALOG")
     window:EnableMouse(true)
@@ -454,8 +584,19 @@ local function build()
         selected, tab = name, "frames"
         restructure()
     end)
+    button(window, "Range indicator", 150, function() ns.ToggleRangePanel(window) end)
+        :SetPoint("BOTTOMLEFT", 16, 120)
+    button(window, "Switch all on", 150, function()
+        for _, def in ipairs(defs()) do
+            ns.Store(ns.DB(), def.name, nil, "active", true)
+        end
+        restructure()
+    end):SetPoint("BOTTOMLEFT", 16, 94)
     button(window, "Restore defaults", 150, function() StaticPopup_Show("WANE_RESTORE") end)
-        :SetPoint("BOTTOMLEFT", 16, 44)
+        :SetPoint("BOTTOMLEFT", 16, 68)
+    controls.minimap = check(window, function(checked) ns.SetMinimapShown(checked) end)
+    controls.minimap:SetPoint("BOTTOMLEFT", 16, 42)
+    label(window, "GameFontHighlightSmall", "Minimap button"):SetPoint("LEFT", controls.minimap, "RIGHT", 8, 0)
     controls.enabled = check(window, function(checked) ns.SetEnabled(checked) end)
     controls.enabled:SetPoint("BOTTOMLEFT", 16, 18)
     label(window, "GameFontHighlightSmall", "Enabled"):SetPoint("LEFT", controls.enabled, "RIGHT", 8, 0)
@@ -469,6 +610,9 @@ local function build()
     -- Right: the selected group, on two tabs.
     controls.heading = label(window, "GameFontNormalLarge")
     controls.heading:SetPoint("TOPLEFT", PANE_X, -50)
+    controls.message = label(window, "GameFontHighlightSmall")
+    controls.message:SetPoint("BOTTOMLEFT", PANE_X + 222, 21)
+    controls.message:SetTextColor(1, 0.5, 0.45)
     for index, name in ipairs({ "frames", "fade" }) do
         local tabButton = marked(button(window, name == "fade" and "Fade" or "Frames", 80, function()
             tab = name
@@ -489,6 +633,22 @@ local function build()
     window:SetScript("OnHide", function()
         if commitAt then commit() end
         highlight()
+    end)
+
+    -- Bottom right: three dots stepping up to the corner, to drag the window larger or smaller.
+    local grip = CreateFrame("Button", nil, window)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", -2, 2)
+    for _, at in ipairs({ { -1, 1 }, { -6, 1 }, { -1, 6 } }) do
+        local dot = grip:CreateTexture(nil, "ARTWORK")
+        dot:SetColorTexture(1, 1, 1, 0.35)
+        dot:SetSize(3, 3)
+        dot:SetPoint("BOTTOMRIGHT", at[1], at[2])
+    end
+    grip:SetScript("OnMouseDown", function() window:StartSizing("BOTTOMRIGHT") end)
+    grip:SetScript("OnMouseUp", function()
+        window:StopMovingOrSizing()
+        ns.DB().window = { width = window:GetWidth(), height = window:GetHeight() }
     end)
     window:Hide()
 end
@@ -513,7 +673,7 @@ StaticPopupDialogs.WANE_DELETE_GROUP = {
 }
 
 StaticPopupDialogs.WANE_RESTORE = {
-    text = "Restore Wane's starter groups? Every group and setting you changed is lost.",
+    text = "Restore Wane's starter groups? Every group and setting you changed is lost, and all groups are switched off.",
     button1 = YES,
     button2 = NO,
     OnAccept = function()

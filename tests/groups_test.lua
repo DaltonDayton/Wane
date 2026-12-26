@@ -74,4 +74,34 @@ ns.RestoreDefaults(db)
 eq(ns.Defs(db, starter), starter, "back to the starter set")
 eq(next(db.groups), nil, "with no saved settings")
 
+-- Stand-ins: some frames cannot be faded themselves, and another is faded in their place.
+ns.StandIns = {
+    BarOne = { frame = "BarManager", hover = { "BarOne", "BarTwo" }, label = "the bars" },
+    BarTwo = { frame = "BarManager", hover = { "BarOne", "BarTwo" }, label = "the bars" },
+}
+db = { groups = {} }
+local added, standIn = ns.AddFrame(db, starter, "Bars", "BarOne")
+eq(added, "BarManager", "the stand-in is what gets added")
+eq(standIn, ns.StandIns.BarOne, "and the caller is told")
+local bars = ns.Defs(db, starter)[1]
+eq(table.concat(bars.frames, ","), "MainBar,PetBar,BarManager", "it is faded with the group's other frames")
+eq(table.concat(bars.hoverFrames, ","), "MainBar,PetBar,BarOne,BarTwo",
+    "the mouse counts over what was there before and over the frames it stands in for")
+ok, why = ns.AddFrame(db, starter, "Meter", "BarTwo")
+eq(ok, nil, "the frames it stands in for cannot go to another group")
+eq(why, "BarManager is already in the group Bars", "which names what holds them")
+eq(ns.FrameGroup(db, starter, "BarTwo"), "Bars", "a frame is held by the group holding its stand-in")
+ns.RemoveFrame(db, starter, "Bars", "BarManager")
+eq(table.concat(bars.frames, ","), "MainBar,PetBar", "removing the stand-in")
+eq(table.concat(bars.hoverFrames, ","), "MainBar,PetBar", "takes its hover areas with it")
+
+-- Normalize: a group saved before a stand-in was known is put right.
+local old = { name = "XP", frames = { "BarOne", "BarManager", "Other" }, conditions = {} }
+eq(ns.Normalize(old), true, "a group that needed it says so")
+eq(table.concat(old.frames, ","), "BarManager,Other", "the stand-in replaces the frame, once")
+eq(table.concat(old.hoverFrames, ","), "BarOne,Other,BarTwo", "and is not itself a hover area")
+eq(ns.Normalize(old), false, "a second pass changes nothing")
+eq(table.concat(old.frames, ","), "BarManager,Other", "frames as they were")
+eq(ns.Normalize({ name = "Plain", frames = { "Other" }, conditions = {} }), false, "a group without one is left alone")
+
 print(("groups_test: %d checks passed"):format(count))

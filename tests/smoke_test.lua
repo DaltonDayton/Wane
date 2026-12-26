@@ -15,8 +15,29 @@ local clock, inCombat = 100, false
 function GetTime() return clock end
 function InCombatLockdown() return inCombat end
 local hasTarget, health, mana, maxMana = false, 1, 1, 100
-function UnitExists() return hasTarget end
+local world = {} -- mounted, instance, grouped, resting, casting, dead, pet, modifier, raid
+function UnitExists(unit)
+    if unit == "pet" then return world.pet or false end
+    return hasTarget
+end
+function IsMounted() return world.mounted or false end
+function IsInInstance() return world.instance ~= nil, world.instance or "none" end
+function IsInGroup() return world.grouped or false end
+function IsResting() return world.resting or false end
+function UnitCastingInfo() return world.casting end
+function UnitChannelInfo() end
+function UnitIsDeadOrGhost() return world.dead or false end
+function IsModifierKeyDown() return world.modifier or false end
+-- Stands in for the client's macro conditional parser: it knows one conditional.
+function SecureCmdOptionParse(text)
+    if text:find("[group:raid]", 1, true) and world.raid then return "1" end
+end
 function UnitPowerMax() return maxMana end
+-- The range indicator draws on frames that accept anything, so it is only checked for running.
+function UnitClass() return "Druid", "DRUID" end
+function UnitCanAttack() return true end
+function UnitCanAssist() return false end
+C_Spell = { IsSpellInRange = function() return true end, GetSpellName = function(name) return name end }
 function issecretvalue() return false end
 
 -- A step curve holds each point's value until the next point; a linear one runs between them.
@@ -70,10 +91,29 @@ local clampBar = {
 -- The settings window is only checked for running without an error: its frames accept any
 -- call and hand back more of the same.
 local function anything()
-    return setmetatable({}, { __index = function() return function() return anything() end end })
+    return setmetatable({}, { __index = function(_, key)
+        -- sizes and positions are used in sums, so those come back as numbers
+        if key:find("^Get%a*Width$") or key:find("^Get%a*Height$") or key == "GetVerticalScroll" or key == "GetValue" then
+            return function() return 100 end
+        end
+        return function() return anything() end
+    end })
 end
 UIParent, UISpecialFrames, StaticPopupDialogs = anything(), {}, {}
 function EnumerateFrames() end
+
+-- The two minimap libraries, as far as the addon uses them.
+local launcher, minimapDb
+local iconShown = true
+local libraries = {
+    ["LibDataBroker-1.1"] = { NewDataObject = function(_, _, object) launcher = object return object end },
+    ["LibDBIcon-1.0"] = {
+        Register = function(_, _, _, db) minimapDb, iconShown = db, not db.hide end,
+        Show = function() iconShown = true end,
+        Hide = function() iconShown = false end,
+    },
+}
+function LibStub(name) return libraries[name] end
 local driverTaken = false
 function CreateFrame(kind)
     if kind == "StatusBar" then return clampBar end
@@ -83,7 +123,7 @@ function CreateFrame(kind)
 end
 
 local ns = {}
-for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Groups.lua", "Frames.lua", "Wane.lua", "Window.lua", "Picker.lua" }) do
+for _, file in ipairs({ "Core.lua", "Config.lua", "Secret.lua", "Known.lua", "Groups.lua", "Frames.lua", "Conditions.lua", "Range.lua", "Wane.lua", "Window.lua", "Picker.lua", "Indicator.lua", "Minimap.lua" }) do
     assert(loadfile(file))("Wane", ns)
 end
 
@@ -108,13 +148,35 @@ wait(1)
 eq(shown(), true, "nothing is touched before login")
 
 fire("PLAYER_LOGIN")
-eq(#said, 0, "a frame this client lacks is not an error")
+eq(#said, 1, "a new install says how to begin, and a frame this client lacks is not an error")
+eq(said[1]:find("/wane", 1, true) ~= nil, true, "naming the command")
+eq(minimapDb, WaneDB.minimap, "the minimap button keeps its place in the saved settings")
+eq(iconShown, true, "and is shown")
+wait(2)
+eq(shown(), true, "and hides nothing until a group is switched on")
+eq(PlayerFrame.alpha, 1, "whichever group it is")
+for _, name in ipairs({ "Bars", "Player", "Resource", "Meter" }) do
+    ns.Store(WaneDB, name, nil, "active", true)
+end
+ns.Rebuild()
 wait(0.1)
 local low, high = alphas()
-eq(low > 0 and high < 1, true, "the bars fade out after login, not snap")
+eq(low > 0 and high < 1, true, "the bars fade out once their group is on, not snap")
 eq(low, high, "and move together")
 wait(2)
 eq(hidden(), true, "the bars rest hidden")
+ns.Store(WaneDB, "Bars", nil, "active", false)
+ns.Rebuild()
+eq(shown(), true, "switching a group off shows its frames at once")
+wait(2)
+eq(shown(), true, "and leaves them alone")
+eq(PlayerFrame.alpha, 0, "while the other groups carry on")
+ns.Store(WaneDB, "Bars", nil, "active", true)
+ns.Rebuild()
+wait(0.1)
+low, high = alphas()
+eq(low > 0 and high < 1, true, "switched back on, it fades out again")
+wait(2)
 
 -- A frame that only appears later, as one from an addon loaded on demand does, joins its group.
 MultiBar7 = fakeFrame()
@@ -253,11 +315,59 @@ eq(DamageMeter.alpha, 1, "while other groups still follow it")
 ns.Reset("Bars")
 wait(1)
 eq(shown(), true, "resetting a group brings its defaults back, mid-combat included")
-eq(WaneDB.groups.Bars, nil, "and forgets what was saved")
+eq(WaneDB.groups.Bars.conditions, nil, "and forgets what was saved")
+eq(WaneDB.groups.Bars.active, true, "except that the group is switched on")
 wait(3)
 eq(shown(), true, "combat holds it after the preview ends")
 inCombat = false
 fire("PLAYER_REGEN_ENABLED")
+wait(5)
+
+-- The polled conditions
+for _, case in ipairs({
+    { "mounted", "mounted", true }, { "instance", "instance", "party" }, { "group", "grouped", true },
+    { "resting", "resting", true }, { "casting", "casting", "Fireball" }, { "dead", "dead", true },
+    { "pet", "pet", true }, { "modifier", "modifier", true }, { "[group:raid]", "raid", true },
+}) do
+    local name, key, value = case[1], case[2], case[3]
+    ns.Store(WaneDB, "Bars", name, "enabled", true)
+    ns.Commit("Bars")
+    wait(3)
+    eq(hidden(), true, name .. ": hidden while it is not so")
+    world[key] = value
+    wait(1)
+    eq(shown(), true, name .. ": shown while it is")
+    world[key] = nil
+    wait(1)
+    eq(hidden(), true, name .. ": and hidden after")
+    ns.Store(WaneDB, "Bars", name, "enabled", false)
+end
+world.instance = "pvp"
+ns.Store(WaneDB, "Bars", "instance", "enabled", true)
+ns.Commit("Bars")
+wait(3)
+eq(hidden(), true, "a battleground is not a dungeon or raid")
+world.instance = nil
+
+-- A hide condition overrides what would show the group.
+ns.Reset("Bars")
+ns.Store(WaneDB, "Bars", "mounted", "enabled", true)
+ns.Store(WaneDB, "Bars", "mounted", "hide", true)
+ns.Commit("Bars")
+wait(3)
+inCombat = true
+fire("PLAYER_REGEN_DISABLED")
+wait(1)
+eq(shown(), true, "combat shows the bars")
+world.mounted = true
+wait(1)
+eq(hidden(), true, "but not while a hide condition holds")
+world.mounted = nil
+wait(1)
+eq(shown(), true, "and again once it lets go")
+inCombat = false
+fire("PLAYER_REGEN_ENABLED")
+ns.Reset("Bars")
 wait(5)
 
 -- Editing the groups
@@ -293,7 +403,27 @@ eq(shown(), true, "which stay that way")
 ns.RestoreDefaults(WaneDB)
 ns.Rebuild()
 wait(3)
-eq(hidden(), true, "restoring the defaults brings the starter groups back")
+eq(shown(), true, "restoring the defaults brings the starter groups back, switched off")
+eq(ns.GroupView("Bars").active, false, "as they are on a new install")
+
+-- The minimap button
+launcher.OnClick(nil, "RightButton")
+eq(WaneDB.enabled, false, "right-clicking the minimap button switches the addon off")
+eq(shown(), true, "which shows everything")
+launcher.OnClick(nil, "RightButton")
+eq(WaneDB.enabled, true, "and on again")
+wait(3)
+launcher.OnClick(nil, "LeftButton")
+launcher.OnClick(nil, "LeftButton")
+local lines = {}
+launcher.OnTooltipShow({ AddLine = function(_, text) lines[#lines + 1] = text end })
+eq(lines[1], "Wane", "the tooltip names the addon")
+ns.SetMinimapShown(false)
+eq(iconShown, false, "the button can be hidden")
+eq(WaneDB.minimap.hide, true, "which is remembered")
+eq(ns.IsMinimapShown(), false, "and can be asked")
+ns.SetMinimapShown(true)
+eq(iconShown, true, "and brought back")
 
 ns.PickFrame(function() end)
 SlashCmdList.WANE("")
