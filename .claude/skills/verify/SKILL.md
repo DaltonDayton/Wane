@@ -107,8 +107,9 @@ Proof standards:
 - A passing suite proves the change only if a check reaches it. Name the check, or add one.
 - The fake client accepts any call on the settings window, the picker and the range panel, so
   those are proven to build and open without a Lua error, not to look or lay out right.
-- The fake client supplies health and mana as plain numbers. In the game they are secret values,
-  so the health and mana conditions are proven as logic only.
+- The fake client supplies health and mana as secret values that raise an error on arithmetic,
+  ordering and joining to text. It cannot catch one tested for truth or compared with `==`
+  against a plain value, and frames never answer with secrets there, so those uses are not proven.
 - Never write "works in game". Write what the checks proved and list the rest as not verified in
   the game.
 

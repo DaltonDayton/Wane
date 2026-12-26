@@ -56,9 +56,9 @@ Preconditions:
 
 ## Gotchas
 
-- Health and mana are secret values in the real client and plain numbers in the test. The secret
-  handling in `Secret.lua` runs against a stand-in for the client's curves; report
-  `fade-health-mana` as logic only.
+- Health and mana are secret values in the test as in the real client: arithmetic or ordering on
+  one fails the smoke test. The handling in `Secret.lua` still runs against a stand-in for the
+  client's curves and status bar; report `fade-health-mana` as proven against that stand-in only.
 - A test frame is a table with `SetAlpha`, `IsVisible` and `IsMouseOver`. Anything else the addon
   starts calling on a faded frame needs adding to `fakeFrame` in the smoke test first.
 - `MultiBar7` is left out of the fake client on purpose, to prove a missing frame is not an error.

@@ -38,7 +38,19 @@ function UnitClass() return "Druid", "DRUID" end
 function UnitCanAttack() return true end
 function UnitCanAssist() return false end
 C_Spell = { IsSpellInRange = function() return true end, GetSpellName = function(name) return name end }
-function issecretvalue() return false end
+-- Health and mana reach the addon as secret values, as in the game: it may pass them on to
+-- the client but an attempt to do arithmetic on one, order it or join it to text is an error.
+-- Lua cannot catch one being tested for truth or compared with == against a plain value.
+local function refuse() error("the addon used a secret value", 2) end
+local SECRET = { __add = refuse, __sub = refuse, __mul = refuse, __div = refuse, __unm = refuse,
+    __lt = refuse, __le = refuse, __eq = refuse, __concat = refuse, __index = refuse, __call = refuse }
+local function secret(value) return setmetatable({ [SECRET] = value }, SECRET) end
+function issecretvalue(value) return getmetatable(value) == SECRET end
+-- What the client does with a value it is handed.
+local function reveal(value)
+    if issecretvalue(value) then return rawget(value, SECRET) end
+    return value
+end
 
 -- A step curve holds each point's value until the next point; a linear one runs between them.
 Enum = { PowerType = { Mana = 0 }, LuaCurveType = { Step = 1, Linear = 2 } }
@@ -58,13 +70,13 @@ local function step(curve, fraction)
         end
     end
 end
-function UnitHealthPercent(_, _, curve) return step(curve, health) end
-function UnitPowerPercent(_, _, _, curve) return step(curve, mana) end
+function UnitHealthPercent(_, _, curve) return secret(step(curve, health)) end
+function UnitPowerPercent(_, _, _, curve) return secret(step(curve, mana)) end
 
 local function fakeFrame()
     return {
         alpha = 1, visible = true, over = false,
-        SetAlpha = function(self, alpha) self.alpha = alpha end,
+        SetAlpha = function(self, alpha) self.alpha = reveal(alpha) end,
         IsVisible = function(self) return self.visible end,
         IsMouseOver = function(self) return self.over end,
     }
@@ -84,9 +96,9 @@ function driver:Show() self.shown = true end
 function driver:SetShown(shown) self.shown = shown end
 -- The real status bar clamps its value into its range, which is all the addon uses it for.
 local clampBar = {
-    SetMinMaxValues = function(self, low, high) self.low, self.high = low, high end,
-    SetValue = function(self, value) self.value = math.max(self.low, math.min(self.high, value)) end,
-    GetValue = function(self) return self.value end,
+    SetMinMaxValues = function(self, low, high) self.low, self.high = reveal(low), reveal(high) end,
+    SetValue = function(self, value) self.value = math.max(self.low, math.min(self.high, reveal(value))) end,
+    GetValue = function(self) return secret(self.value) end,
 }
 -- The settings window is only checked for running without an error: its frames accept any
 -- call and hand back more of the same.
