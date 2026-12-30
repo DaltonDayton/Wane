@@ -68,6 +68,8 @@ eq(ns.RenameGroup(db, starter, "Action", "Action"), "Action", "its own name is f
 ns.DeleteGroup(db, starter, "Action")
 eq(names(ns.Defs(db, starter)), "Meter,Map", "deleted")
 eq(db.groups.Action, nil, "with its settings")
+ns.DeleteGroup(db, starter, "Action")
+eq(names(ns.Defs(db, starter)), "Meter,Map", "deleting a name that is not there deletes nothing")
 
 -- RestoreDefaults
 ns.RestoreDefaults(db)

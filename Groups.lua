@@ -68,6 +68,8 @@ function ns.RenameGroup(db, starter, old, new)
 end
 
 function ns.DeleteGroup(db, starter, name)
+    -- The popup that asks can outlive the group's name, and table.remove with no index takes the last.
+    if not locate(ns.Defs(db, starter), name) then return end
     local defs = own(db, starter)
     table.remove(defs, select(2, locate(defs, name)))
     db.groups[name] = nil

@@ -8,12 +8,16 @@ local PREVIEW_HOLD = 0.8
 local driver = CreateFrame("Frame")
 local groups = {} -- the active ones in order, and all of them by name
 
+-- The frame a path names, or nil. A typed path can name any global: a string, a font, a function.
 local function find(path)
     local object = _G
     for key in path:gmatch("[^.]+") do
-        object = object and object[key]
+        if type(object) ~= "table" then return nil end
+        object = object[key]
     end
-    return object
+    if type(object) == "table" and type(object.SetAlpha) == "function" and type(object.IsMouseOver) == "function" then
+        return object
+    end
 end
 
 -- The conditions this file reports itself: hover by polling, the others from events.

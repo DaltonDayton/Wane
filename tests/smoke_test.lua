@@ -418,6 +418,20 @@ eq(Minimap.alpha, 1, "and shows it on its conditions")
 Minimap.over = false
 wait(3)
 
+-- A typed name can match a global that is not a frame. It is treated like a frame not found yet.
+local notFrames = { "OKAY", "FrameCount.x", "GameFontNormal", "." }
+OKAY, FrameCount, GameFontNormal = "Okay", 3, { SetAlpha = function() error("a font was faded") end }
+for _, path in ipairs(notFrames) do ns.AddFrame(WaneDB, ns.groups, "Map", path) end
+ns.Rebuild()
+Minimap.over = true
+wait(1)
+eq(Minimap.alpha, 1, "a name that is not a frame does not stop the fading")
+for _, path in ipairs(notFrames) do eq(ns.Find(path), nil, path .. " is not found as a frame") end
+Minimap.over = false
+for _, path in ipairs(notFrames) do ns.RemoveFrame(WaneDB, ns.groups, "Map", path) end
+ns.Rebuild()
+wait(3)
+
 ns.RenameGroup(WaneDB, ns.groups, "Bars", "Action")
 ns.Rebuild({ Action = "Bars" })
 wait(0.02)

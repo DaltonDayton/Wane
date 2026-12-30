@@ -43,11 +43,12 @@ Preconditions:
 - **Stand-ins.** Checks: `the stand-in is what gets added`, `and the caller is told`,
   `the frames it stands in for cannot go to another group`, `takes its hover areas with it`,
   `the stand-in replaces the frame, once`, `a second pass changes nothing`.
-- **Delete and restore.** Checks: `deleted`, `with its settings`, `back to the starter set`.
+- **Delete and restore.** Checks: `deleted`, `with its settings`,
+  `deleting a name that is not there deletes nothing`, `back to the starter set`.
 - **On the running addon.** `tests/smoke_test.lua` checks: `a new group hides its frame`,
   `and shows it on its conditions`, `editing one group does not disturb the others`,
   `a renamed group carries on where it was`, `a frame taken out of its group is shown again`,
-  `as are the frames of a deleted group`,
+  `a name that is not a frame does not stop the fading`, `as are the frames of a deleted group`,
   `restoring the defaults brings the starter groups back, switched off`.
 - **Picker paths.** `tests/frames_test.lua` checks: `a global frame is its name`,
   `a keyed child hangs off its parent, by the first key in order`,
@@ -66,5 +67,6 @@ Preconditions:
   change needs a database with no `defs`, and a migration test needs one with them;
   `verify.sh state` shows real saved `defs` to model it on.
 - Typing a frame that does not exist is accepted, because the frame may be made later.
+  A name that matches something other than a frame is accepted too, and shown as `not found yet`.
 - The delete and restore popups are plain tables in the test. Their `OnAccept` functions are not
   called by any check; the functions they call are.
