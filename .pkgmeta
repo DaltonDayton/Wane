@@ -1,0 +1,15 @@
+package-as: Wane
+
+ignore:
+  - tests
+  - .github
+  - .githooks
+  - .claude
+  - README.md
+  - AGENTS.md
+  - icon.svg
+  - minimap.svg
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown

@@ -33,6 +33,10 @@ It syntax-checks every file in `Wane.toc` with `luajit` and runs every `tests/*_
 test file and `exit 0`. A test file stops at its first failed check and prints the check's label
 with what it wanted and got.
 
+It then checks the release: the files the packager would zip are exactly the `.toc`, the files it
+loads and `SHIP_EXTRA` in `verify.sh`, and a change to any of them since the last `v*` tag comes
+with a new top entry in `CHANGELOG.md`. CI runs the same command (`.github/workflows/verify.yml`).
+
 Do not launch, close or restart the game. It loads this checkout through a symlink in its
 `Interface/AddOns` folder, so the user's next `/reload` runs whatever is on disk: a syntax error
 here breaks their session. Run `offline` before leaving an edit in place.
