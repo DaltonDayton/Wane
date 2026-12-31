@@ -6,13 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing v* tag to package and upload (for example v1.0.0)
+        description: Existing v* tag to package (for example v1.0.0)
         required: true
         default: v1.0.0
         type: string
+      skip_curseforge:
+        description: Package the tag and create the GitHub release without uploading to CurseForge
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref }}
@@ -65,6 +70,7 @@ jobs:
           .claude/skills/verify/verify.sh offline
 
       - name: Require the CurseForge API key
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_curseforge) }}
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
         run: |
@@ -74,10 +80,12 @@ jobs:
           fi
 
       # -p is required for tags whose TOC predates X-Curse-Project-ID (v1.0.0).
-      # Later tags also carry the id in Wane.toc; passing it here stays correct.
+      # -L sets skip_cf_upload in the packager, which returns before any CurseForge
+      # request. -d would skip GitHub as well. -p 0 only unsets the project id.
       - uses: BigWigsMods/packager@v2
         with:
-          args: -p 1921741
+          args: ${{ (github.event_name == 'workflow_dispatch' && inputs.skip_curseforge) && '-p 1921741 -L' || '-p 1921741' }}
           pandoc: "false"
         env:
-          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          CF_API_KEY: ${{ (github.event_name == 'workflow_dispatch' && inputs.skip_curseforge) && '' || secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
