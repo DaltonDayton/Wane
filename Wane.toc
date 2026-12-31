@@ -5,6 +5,9 @@
 ## Version: @project-version@
 ## SavedVariables: WaneDB
 ## IconTexture: Interface\AddOns\Wane\icon
+## X-Curse-Project-ID: 1921741
+## X-Website: https://github.com/DaltonDayton/Wane
+## X-Issue-Tracker: https://github.com/DaltonDayton/Wane/issues
 
 Libs\LibStub.lua
 Libs\CallbackHandler-1.0.lua
