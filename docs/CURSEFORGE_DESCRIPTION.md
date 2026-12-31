@@ -2,7 +2,7 @@ Wane keeps the interface out of sight until something calls for it, and fades it
 
 Nothing is hidden when you install it. You tick the groups you want faded.
 
-<!-- Images are uploaded in the CurseForge project's Images tab and embedded by URL. Capture the shots in docs/SCREENSHOTS.md first. Do not invent stand-in images. Suggested first embed: the resting-interface shot, once it has a CurseForge image URL. -->
+<!-- Images are uploaded in the CurseForge project's Images tab and embedded by URL. Capture the shots in docs/SCREENSHOTS.md first. Do not invent stand-in images. Suggested embeds: resting-interface, shown-on-hover, and settings-fade, once they have CurseForge image URLs. -->
 
 ## Features
 
