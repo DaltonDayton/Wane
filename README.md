@@ -57,19 +57,6 @@ Get it from [CurseForge](https://www.curseforge.com/wow/addons/wane) with the Cu
 
 **Can I fade nameplates?** No. The picker skips them, and Wane cannot fade them.
 
-## Release
-
-After CurseForge approves the project:
-
-1. Create a CurseForge API token and save it as the repository secret `CF_API_KEY` (`Settings` → `Secrets and variables` → `Actions`).
-2. Push an annotated `v*` tag that matches the new `CHANGELOG.md` entry, or open **Actions** → **release** → **Run workflow** and enter an existing tag.
-
-The packager builds the zip from that tag, uploads it to CurseForge project `1921741`, and creates a GitHub release for the same tag. Later tags read the project id from `Wane.toc`. The workflow also passes `-p 1921741` so a tag whose TOC predates that field still uploads.
-
-To package a tag and create only the GitHub release, run the workflow with **skip_curseforge** checked. That path passes `-L` to the packager, which skips the CurseForge upload.
-
-`v1.0.0` was tagged on `main` before this workflow and the TOC project id landed, so that existing tag will not start a release on its own. Leave the tag where it is. `v1.0.0` is already on CurseForge. To add its GitHub release, run the workflow with tag `v1.0.0` and **skip_curseforge** checked. That run packages the tagged commit: the zip version is `v1.0.0`, and the files are the ones from that tag. Later tags include the metadata now on `main`.
-
 ## Development
 
 One command checks everything that can be checked outside the game, and CI runs the same one. It needs `lua5.1` and `luajit`:
