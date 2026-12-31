@@ -2,9 +2,9 @@
 
 A World of Warcraft addon for WoW Forever that keeps the interface out of sight until something calls for it, and fades it in and out when it does.
 
-<!-- Screenshot still needed: docs/images/resting-interface.png — see docs/SCREENSHOTS.md. Capture it in game; do not invent a stand-in. -->
+![Wane at rest: the ticked groups faded out](docs/images/resting-interface.png)
 
-<!-- Screenshot still needed: docs/images/shown-on-hover.png — see docs/SCREENSHOTS.md. Capture it in game; do not invent a stand-in. -->
+![Action bars faded in on mouseover](docs/images/shown-on-hover.png)
 
 ## Features
 
@@ -39,7 +39,7 @@ In the window:
 
 Settings are saved in `WaneDB`.
 
-<!-- Screenshot still needed: docs/images/settings-fade.png — see docs/SCREENSHOTS.md -->
+![Wane settings with the Fade tab open](docs/images/settings-fade.png)
 
 ## Install
 

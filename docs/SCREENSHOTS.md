@@ -1,6 +1,6 @@
 # Screenshot plan
 
-These shots still need capturing in the WoW Forever client. Do not invent stand-in images. After a shot is taken, save it under `docs/images/` with the filename below, then replace the matching placeholder in `README.md`. For CurseForge, upload the same files in the project's **Images** tab and embed each one in the description by the URL CurseForge gives it.
+These shots are captured and saved under `docs/images/` (2560×1440 windowed, top 28 px cropped, scaled to 1920 wide). To retake one, capture it as described below and replace the file. For CurseForge, upload the same files in the project's **Images** tab and embed each one in the description by the URL CurseForge gives it.
 
 Use the game's screenshot key, or `/run Screenshot()`. PNG is preferred.
 
