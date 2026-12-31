@@ -4,6 +4,8 @@ A World of Warcraft addon for WoW Forever that keeps the interface out of sight 
 
 <!-- Screenshot still needed: docs/images/resting-interface.png — see docs/SCREENSHOTS.md. Capture it in game; do not invent a stand-in. -->
 
+<!-- Screenshot still needed: docs/images/shown-on-hover.png — see docs/SCREENSHOTS.md. Capture it in game; do not invent a stand-in. -->
+
 ## Features
 
 - **Groups of frames**: action bars, unit frames and other interface frames fade together as one group. A group you have not ticked is left alone.
